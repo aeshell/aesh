@@ -142,6 +142,45 @@ public class AxisTest {
                 rendered.contains("0"));
     }
 
+    // --- #803: corner, clamping and label collisions ---
+
+    @Test
+    public void testXAxisCornerSurvivesFirstTick() {
+        // Tick 0 maps to the corner cell and used to overwrite └ with ┴
+        Axis axis = new Axis().tickCount(5);
+        axis.autoRange(0, 20);
+        org.aesh.charts.canvas.Canvas canvas = new org.aesh.charts.canvas.Canvas(30, 4, false);
+        axis.drawXAxis(canvas, 0, 29, 0, org.aesh.charts.common.ChartStyle.UNICODE);
+        assertEquals("corner glyph must survive tick 0", '\u2514', canvas.get(0, 0));
+    }
+
+    @Test
+    public void testXAxisFirstLabelClampedNotDropped() {
+        // A first label that would start left of column 0 is clamped to the
+        // canvas edge instead of being silently dropped
+        Axis axis = new Axis().tickCount(3);
+        axis.autoRange(0, 100);
+        axis.tickFormatter(v -> "label" + v.intValue()); // 7-9 chars, centered on tick 0 at x=2
+        org.aesh.charts.canvas.Canvas canvas = new org.aesh.charts.canvas.Canvas(30, 4, false);
+        axis.drawXAxis(canvas, 2, 29, 0, org.aesh.charts.common.ChartStyle.UNICODE);
+        String rendered = canvas.render();
+        assertTrue("first label must render clamped at the left edge: " + rendered,
+                rendered.contains("label0"));
+    }
+
+    @Test
+    public void testXAxisCollidingLabelsThinned() {
+        // Labels that would run into each other are skipped instead of
+        // overwriting: only the first of a run of colliding labels draws
+        Axis axis = new Axis().tickCount(5);
+        axis.tickFormatter(v -> "XXXXXXXXXX"); // 10-char labels on a 21-cell axis
+        org.aesh.charts.canvas.Canvas canvas = new org.aesh.charts.canvas.Canvas(24, 4, false);
+        axis.drawXAxis(canvas, 0, 23, 0, org.aesh.charts.common.ChartStyle.UNICODE);
+        String labelRow = canvas.render().split("\n", -1)[1];
+        int count = labelRow.split("XXXXXXXXXX", -1).length - 1;
+        assertEquals("only the first colliding label may draw", 1, count);
+    }
+
     @Test
     public void testTickFormatterOverridesDefault() {
         Axis axis = new Axis().tickCount(3);

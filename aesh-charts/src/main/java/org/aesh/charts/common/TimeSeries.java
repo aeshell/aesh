@@ -107,11 +107,13 @@ public class TimeSeries {
     }
 
     public double minValue() {
-        return values.stream().mapToDouble(Double::doubleValue).min().orElse(0);
+        return values.stream().mapToDouble(Double::doubleValue)
+                .filter(Double::isFinite).min().orElse(0);
     }
 
     public double maxValue() {
-        return values.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+        return values.stream().mapToDouble(Double::doubleValue)
+                .filter(Double::isFinite).max().orElse(0);
     }
 
     /**

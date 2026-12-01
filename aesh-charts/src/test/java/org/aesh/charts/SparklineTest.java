@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import org.aesh.charts.canvas.BlockEncoder;
+import org.aesh.charts.common.ChartStyle;
 import org.aesh.charts.sparkline.Sparkline;
 import org.junit.Test;
 
@@ -96,5 +97,39 @@ public class SparklineTest {
         String output = spark.render();
         // Width is 3, so only last 3 values should be shown
         assertEquals(3, output.length());
+    }
+
+    // --- #803: ASCII style ---
+
+    @Test
+    public void testAsciiStyleUsesAsciiRamp() {
+        Sparkline spark = Sparkline.builder().width(9).height(1)
+                .style(ChartStyle.ASCII).build();
+        spark.addAll(0, 2, 4, 6, 8, 10, 6, 3, 0);
+        String output = spark.render();
+        assertEquals(9, output.length());
+        // Minimum maps to a space, maximum to the top ASCII level
+        assertEquals(' ', output.charAt(0));
+        assertEquals('@', output.charAt(5));
+        // No Unicode block elements may leak through
+        for (char c : output.toCharArray()) {
+            assertTrue("no block elements in ASCII mode: " + output,
+                    c < '\u2580' || c > '\u259F');
+        }
+    }
+
+    @Test
+    public void testAsciiMultiLineSparkline() {
+        Sparkline spark = Sparkline.builder().width(5).height(2)
+                .style(ChartStyle.ASCII).build();
+        spark.addAll(1, 5, 10, 3, 7);
+        String[] lines = spark.render().split("\n", -1);
+        assertEquals(2, lines.length);
+        for (String line : lines) {
+            for (char c : line.toCharArray()) {
+                assertTrue("no block elements in ASCII mode: " + line,
+                        c < '\u2580' || c > '\u259F');
+            }
+        }
     }
 }

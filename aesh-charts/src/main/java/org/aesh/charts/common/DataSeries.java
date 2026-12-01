@@ -97,19 +97,23 @@ public class DataSeries {
     }
 
     public double xMin() {
-        return xValues.stream().mapToDouble(Double::doubleValue).min().orElse(0);
+        return xValues.stream().mapToDouble(Double::doubleValue)
+                .filter(Double::isFinite).min().orElse(0);
     }
 
     public double xMax() {
-        return xValues.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+        return xValues.stream().mapToDouble(Double::doubleValue)
+                .filter(Double::isFinite).max().orElse(0);
     }
 
     public double yMin() {
-        return yValues.stream().mapToDouble(Double::doubleValue).min().orElse(0);
+        return yValues.stream().mapToDouble(Double::doubleValue)
+                .filter(Double::isFinite).min().orElse(0);
     }
 
     public double yMax() {
-        return yValues.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+        return yValues.stream().mapToDouble(Double::doubleValue)
+                .filter(Double::isFinite).max().orElse(0);
     }
 
     public String color() {

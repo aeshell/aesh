@@ -160,17 +160,31 @@ public class LineChart {
             yAxis.tickFormatter(yTickFormatter);
         double yMin = Double.MAX_VALUE, yMax = -Double.MAX_VALUE;
         for (DataSeries s : seriesList) {
+            // An empty series contributes no bounds: its min/max fallbacks
+            // would drag the range to 0 (#803)
+            if (s.size() == 0)
+                continue;
             yMin = Math.min(yMin, s.yMin());
             yMax = Math.max(yMax, s.yMax());
         }
         // Include horizontal lines and markers in Y range
         for (HorizontalLine hl : horizontalLines) {
+            if (!Double.isFinite(hl.yValue()))
+                continue;
             yMin = Math.min(yMin, hl.yValue());
             yMax = Math.max(yMax, hl.yValue());
         }
         for (Marker m : markers) {
+            if (!Double.isFinite(m.y()))
+                continue;
             yMin = Math.min(yMin, m.y());
             yMax = Math.max(yMax, m.y());
+        }
+        // Nothing contributed any data: keep the old empty-chart behavior
+        // (a small 0-centered range) instead of sentinel values
+        if (yMin == Double.MAX_VALUE && yMax == -Double.MAX_VALUE) {
+            yMin = 0;
+            yMax = 0;
         }
         yAxis.autoRange(yMin, yMax);
         // Apply explicit Y bounds if set, overriding auto-range (#590)
@@ -188,8 +202,14 @@ public class LineChart {
             xAxis.tickFormatter(xFormatter);
         double xMin = Double.MAX_VALUE, xMax = -Double.MAX_VALUE;
         for (DataSeries s : seriesList) {
+            if (s.size() == 0)
+                continue;
             xMin = Math.min(xMin, s.xMin());
             xMax = Math.max(xMax, s.xMax());
+        }
+        if (xMin == Double.MAX_VALUE && xMax == -Double.MAX_VALUE) {
+            xMin = 0;
+            xMax = 0;
         }
 
         // Apply viewport to narrow the X range to the visible window (#594)
@@ -254,18 +274,22 @@ public class LineChart {
             for (DataSeries s : seriesList) {
                 for (int i = 0; i < s.size(); i++) {
                     double x = s.xAt(i);
-                    if (x >= xAxis.min() && x <= xAxis.max()) {
-                        yMin = Math.min(yMin, s.yAt(i));
-                        yMax = Math.max(yMax, s.yAt(i));
+                    double y = s.yAt(i);
+                    if (x >= xAxis.min() && x <= xAxis.max() && Double.isFinite(y)) {
+                        yMin = Math.min(yMin, y);
+                        yMax = Math.max(yMax, y);
                     }
                 }
             }
             for (HorizontalLine hl : horizontalLines) {
-                yMin = Math.min(yMin, hl.yValue());
-                yMax = Math.max(yMax, hl.yValue());
+                if (Double.isFinite(hl.yValue())) {
+                    yMin = Math.min(yMin, hl.yValue());
+                    yMax = Math.max(yMax, hl.yValue());
+                }
             }
             for (Marker m : markers) {
-                if (m.x() >= xAxis.min() && m.x() <= xAxis.max()) {
+                if (Double.isFinite(m.x()) && Double.isFinite(m.y())
+                        && m.x() >= xAxis.min() && m.x() <= xAxis.max()) {
                     yMin = Math.min(yMin, m.y());
                     yMax = Math.max(yMax, m.y());
                 }
@@ -396,6 +420,12 @@ public class LineChart {
         for (int i = 0; i < series.size(); i++) {
             double xNorm = xAxis.normalize(series.xAt(i));
             double yNorm = yAxis.normalize(series.yAt(i));
+            if (!Double.isFinite(xNorm) || !Double.isFinite(yNorm)) {
+                // A non-finite value has no position and breaks the line:
+                // no dot and no segment through the gap (#803)
+                prevValid = false;
+                continue;
+            }
 
             int subX = clipMinX + (int) (xNorm * (subWidth - 1));
             // Y is inverted: top = 0, bottom = max
@@ -475,6 +505,11 @@ public class LineChart {
             double xNorm = xAxis.normalize(series.xAt(i));
             double yNorm = yAxis.normalize(series.yAt(i));
 
+            // Skip non-finite values: they have no position, and the
+            // range checks below do not catch NaN (#803)
+            if (!Double.isFinite(xNorm) || !Double.isFinite(yNorm))
+                continue;
+
             // Skip data points outside the visible range
             if (xNorm < 0.0 || xNorm > 1.0 || yNorm < 0.0 || yNorm > 1.0)
                 continue;
@@ -506,6 +541,8 @@ public class LineChart {
         for (Marker marker : markers) {
             double xNorm = xAxis.normalize(marker.x());
             double yNorm = yAxis.normalize(marker.y());
+            if (!Double.isFinite(xNorm) || !Double.isFinite(yNorm))
+                continue;
             int cellX = plotLeft + (int) (xNorm * (plotWidth - 1));
             int cellY = plotTop + (int) ((1.0 - yNorm) * (plotHeight - 1));
             if (cellX < plotLeft || cellX > plotRight || cellY < plotTop || cellY > plotBottom)
@@ -526,11 +563,16 @@ public class LineChart {
         // 3. Track occupied label regions: list of (row, startCol, endCol).
         List<int[]> occupied = new ArrayList<>();
 
-        // 4. Draw each merged marker with label offset scan.
+        // 4a. Draw every symbol first and register its cell as occupied, so
+        // no later label can overwrite a marker symbol (#803).
         for (MergedMarker mm : sorted) {
             char symbol = style == ChartStyle.ASCII ? 'X' : mm.symbol;
             canvas.set(mm.cellX, mm.cellY, symbol, mm.color);
+            occupied.add(new int[] { mm.cellY, mm.cellX, mm.cellX });
+        }
 
+        // 4b. Place labels, avoiding marker symbols and other labels.
+        for (MergedMarker mm : sorted) {
             String label = mm.label;
             if (label == null || label.isEmpty())
                 continue;
@@ -549,10 +591,13 @@ public class LineChart {
 
     private int computeLabelX(int cellX, int labelLen, int plotLeft, int plotRight) {
         int labelX = cellX - labelLen / 2;
-        if (labelX < plotLeft)
-            labelX = plotLeft;
+        // Clamp right first, then left: a label wider than the plot then
+        // starts at plotLeft (clipped at the canvas edge) instead of
+        // escaping left over the Y-axis (#803)
         if (labelX + labelLen - 1 > plotRight)
             labelX = plotRight - labelLen + 1;
+        if (labelX < plotLeft)
+            labelX = plotLeft;
         return labelX;
     }
 

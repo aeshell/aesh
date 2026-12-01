@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import org.aesh.charts.common.ChartStyle;
 import org.aesh.charts.common.DataSeries;
 import org.aesh.charts.common.LineStyle;
+import org.aesh.charts.common.Marker;
 import org.aesh.charts.common.Scale;
 import org.aesh.charts.linechart.LineChart;
 import org.junit.Test;
@@ -665,6 +666,84 @@ public class LineChartTest {
         String bottomRow = lines[axisRow - 1];
         assertTrue("bottom plot row must contain braille dots: <" + bottomRow + ">",
                 containsBraille(bottomRow));
+    }
+
+    // --- #803 ---
+
+    @Test
+    public void testEmptySeriesDoesNotPoisonBounds() {
+        // An empty series used to drag the Y range to 0 via its min/max
+        // fallbacks; only real data may contribute bounds
+        LineChart chart = LineChart.builder().width(40).height(10)
+                .style(ChartStyle.UNICODE).showLegend(false).build();
+        chart.addSeries(DataSeries.ofValues("real", 100, 125, 150, 175, 200));
+        chart.addSeries(new DataSeries("empty"));
+        String output = chart.render();
+        // Range 100-200 ticks at 100/125/150/175/200; the poisoned range
+        // 0-200 would tick at 0/50/100/150/200 with no 125
+        assertTrue("narrow range tick expected: " + output, output.contains("125"));
+    }
+
+    @Test
+    public void testEmptySeriesOnlyStillRenders() {
+        LineChart chart = LineChart.builder().width(30).height(8)
+                .style(ChartStyle.UNICODE).showLegend(false).build();
+        chart.addSeries(new DataSeries("empty"));
+        String output = chart.render();
+        assertFalse(output.isEmpty());
+    }
+
+    @Test
+    public void testNonFiniteValuesAreSkipped() {
+        // NaN/Infinity used to poison the bounds (NaN tick labels) and wrap
+        // to the left edge through (int) NaN
+        LineChart chart = LineChart.builder().width(40).height(10)
+                .style(ChartStyle.UNICODE).showLegend(false).build();
+        DataSeries dirty = new DataSeries("dirty");
+        dirty.add(0, 10);
+        dirty.add(1, Double.NaN);
+        dirty.add(2, 30);
+        dirty.add(3, Double.POSITIVE_INFINITY);
+        dirty.add(4, 20);
+        chart.addSeries(dirty);
+        String output = chart.render();
+        assertFalse("NaN must not appear in tick labels: " + output,
+                output.contains("NaN"));
+        assertFalse("Infinity must not appear in tick labels: " + output,
+                output.contains("Infinity"));
+        // The finite points still render
+        assertTrue(output.contains("\u2022"));
+    }
+
+    @Test
+    public void testMarkerLabelWiderThanPlotStaysInside() {
+        // A label wider than the plot used to start left of plotLeft and
+        // overwrite the Y-axis
+        LineChart chart = LineChart.builder().width(24).height(10)
+                .style(ChartStyle.UNICODE).showLegend(false).build();
+        chart.addSeries(DataSeries.ofValues("s", 1, 5, 3));
+        chart.addMarker(Marker.at(1, 5).label("a-very-long-marker-label"));
+        String[] lines = chart.render().split("\n", -1);
+        for (String line : lines) {
+            int idx = line.indexOf("a-very-long");
+            assertTrue("marker label must not start at column 0: <" + line + ">",
+                    idx != 0);
+        }
+    }
+
+    @Test
+    public void testMarkerSymbolsSurviveLabels() {
+        // Labels are placed after all symbols, avoiding symbol cells
+        LineChart chart = LineChart.builder().width(40).height(10)
+                .style(ChartStyle.UNICODE).showLegend(false).build();
+        chart.addSeries(DataSeries.ofValues("s", 1, 2, 3, 4, 5));
+        chart.addMarker(Marker.at(1, 2).label("aaaaaaaaaa").symbol('A'));
+        chart.addMarker(Marker.at(1, 1.5).label("bbbbbbbbbb").symbol('B'));
+        chart.addMarker(Marker.at(2, 3).label("cccccccccc").symbol('C'));
+        String output = chart.render();
+        assertTrue("symbol A must survive: " + output, output.contains("A"));
+        assertTrue("symbol B must survive: " + output, output.contains("B"));
+        assertTrue("symbol C must survive: " + output, output.contains("C"));
     }
 
     private static boolean containsBraille(String line) {

@@ -44,14 +44,23 @@ public final class BlockEncoder {
      * @return the corresponding block character
      */
     public static char forFraction(double fraction) {
+        return BLOCKS[levelForFraction(fraction)];
+    }
+
+    /**
+     * Fill level (0-8) for a fractional value, clamped to the range.
+     * Public so style-specific ramps (e.g. Sparkline's ASCII fallback) can
+     * map the same fraction to the same level (#803).
+     */
+    public static int levelForFraction(double fraction) {
         if (fraction <= 0.0)
-            return ' ';
+            return 0;
         if (fraction >= 1.0)
-            return FULL_BLOCK;
+            return LEVELS - 1;
         int level = (int) (fraction * 8);
-        if (level >= BLOCKS.length)
-            level = BLOCKS.length - 1;
-        return BLOCKS[level];
+        if (level >= LEVELS)
+            level = LEVELS - 1;
+        return level;
     }
 
     /**

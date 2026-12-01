@@ -34,6 +34,16 @@ public class Sparkline {
     private final List<Double> values = new ArrayList<>();
     private String color;
 
+    /**
+     * ASCII fallback ramp for {@link ChartStyle#ASCII}, mirroring the block
+     * element levels: index 0 is empty, 8 is full (#803).
+     */
+    private static final char[] ASCII_LEVELS = {
+            ' ', '.', ':', '-', '=', '+', '*', '#', '@'
+    };
+
+    private static final char ASCII_FULL = '@';
+
     private Sparkline(Builder builder) {
         this.width = builder.width;
         this.height = builder.height;
@@ -99,7 +109,7 @@ public class Sparkline {
             sb.append(color);
         for (int i = 0; i < count; i++) {
             double fraction = (values.get(startIdx + i) - min) / range;
-            sb.append(BlockEncoder.forFraction(fraction));
+            sb.append(blockForFraction(fraction));
         }
         if (color != null)
             sb.append("\u001B[0m");
@@ -126,15 +136,37 @@ public class Sparkline {
                 if (fillInRow <= 0) {
                     sb.append(' ');
                 } else if (fillInRow >= 8) {
-                    sb.append(BlockEncoder.FULL_BLOCK);
+                    sb.append(style == ChartStyle.ASCII ? ASCII_FULL : BlockEncoder.FULL_BLOCK);
                 } else {
-                    sb.append(BlockEncoder.forLevel(fillInRow));
+                    sb.append(blockForLevel(fillInRow));
                 }
             }
             if (color != null)
                 sb.append("\u001B[0m");
         }
         return sb.toString();
+    }
+
+    /** Block character for a fraction, honoring the ASCII style (#803). */
+    private char blockForFraction(double fraction) {
+        if (style == ChartStyle.ASCII)
+            return asciiForLevel(BlockEncoder.levelForFraction(fraction));
+        return BlockEncoder.forFraction(fraction);
+    }
+
+    /** Block character for a fill level (0-8), honoring the ASCII style (#803). */
+    private char blockForLevel(int level) {
+        if (style == ChartStyle.ASCII)
+            return asciiForLevel(level);
+        return BlockEncoder.forLevel(level);
+    }
+
+    private static char asciiForLevel(int level) {
+        if (level < 0)
+            return ' ';
+        if (level >= ASCII_LEVELS.length)
+            return ASCII_FULL;
+        return ASCII_LEVELS[level];
     }
 
     public static class Builder {

@@ -72,24 +72,32 @@ public class BarChart {
         if (maxValue == 0)
             maxValue = 1;
 
-        // Layout: Y-axis labels (left) + bars + gap + labels (bottom)
+        // All-non-positive data scales within [min, max] (barFraction), so
+        // the bottom of the plot is the minimum, not zero: label the axis
+        // with the actual range endpoints (#803)
+        double bottomValue = maxValue > 0 ? 0 : minValue;
         String maxLabel = formatValue(maxValue);
-        int yAxisWidth = maxLabel.length() + 1;
+        String minLabel = formatValue(bottomValue);
+
+        // Layout: Y-axis labels (left) + bars + gap + labels (bottom)
+        int yAxisWidth = Math.max(maxLabel.length(), minLabel.length()) + 1;
         int barAreaWidth = width - yAxisWidth;
         int barWidth = Math.max(1, (barAreaWidth - bars.size()) / bars.size());
         int gap = 1;
-        int plotHeight = height - 2; // bottom row for labels
+        // Clamp so a too-short chart still draws its axis; Canvas clipping
+        // absorbs the rows that do not fit (#803)
+        int plotHeight = Math.max(1, height - 2); // bottom row for labels
 
         Canvas canvas = new Canvas(width, height);
 
-        // Draw Y-axis
+        // Draw Y-axis. The horizontal line starts right of the corner so
+        // the corner glyph survives (#803).
         canvas.verticalLine(yAxisWidth - 1, 0, plotHeight, style.verticalLine());
+        canvas.horizontalLine(yAxisWidth, plotHeight, barAreaWidth, style.horizontalLine());
         canvas.set(yAxisWidth - 1, plotHeight, style.cornerBottomLeft());
-        canvas.horizontalLine(yAxisWidth - 1, plotHeight, barAreaWidth + 1, style.horizontalLine());
 
-        // Y-axis labels (0 and max)
-        String zeroLabel = formatValue(0);
-        canvas.writeString(yAxisWidth - 1 - zeroLabel.length(), plotHeight - 1, zeroLabel);
+        // Y-axis labels: the range endpoints
+        canvas.writeString(yAxisWidth - 1 - minLabel.length(), plotHeight - 1, minLabel);
         canvas.writeString(yAxisWidth - 1 - maxLabel.length(), 0, maxLabel);
 
         // Draw bars
@@ -123,11 +131,13 @@ public class BarChart {
             }
 
             // Value label above bar; when the bar reaches the top,
-            // draw inside the top cell instead of dropping the value
+            // draw inside the top cell instead of dropping the value.
+            // Negative values (which render no bar on a zero baseline)
+            // clamp to just above the axis instead of below it (#803)
             if (showValues) {
                 String valStr = formatValue(bar.value);
                 int valX = barX + (barWidth - valStr.length()) / 2;
-                int valY = plotHeight - 1 - barHeight - 1;
+                int valY = plotHeight - 1 - Math.max(0, barHeight) - 1;
                 if (valY >= 0) {
                     canvas.writeString(valX, valY, valStr);
                 } else if (barHeight > 0 && valStr.length() <= barWidth) {
@@ -155,8 +165,13 @@ public class BarChart {
         if (maxValue == 0)
             maxValue = 1;
 
-        int maxLabelWidth = bars.stream().mapToInt(b -> b.label.length()).max().orElse(3);
-        int barAreaWidth = width - maxLabelWidth - 2; // -2 for separator and space
+        // At least one column for the label area: all-empty labels give a
+        // zero width, and "%0s" is not a legal format (#803)
+        int maxLabelWidth = Math.max(1,
+                bars.stream().mapToInt(b -> b.label.length()).max().orElse(3));
+        // Never negative: a too-narrow chart renders labels only, the
+        // Canvas clips what does not fit (#803)
+        int barAreaWidth = Math.max(0, width - maxLabelWidth - 2); // -2 for separator and space
 
         Canvas canvas = new Canvas(width, bars.size());
 

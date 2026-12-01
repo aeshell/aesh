@@ -305,9 +305,9 @@ public class Axis {
     public void drawXAxis(Canvas canvas, int xLeft, int xRight, int y, ChartStyle style) {
         int width = xRight - xLeft;
         canvas.horizontalLine(xLeft, y, width + 1, style.horizontalLine());
-        canvas.set(xLeft, y, style.cornerBottomLeft());
 
         double[] ticks = tickValues();
+        int lastLabelEnd = Integer.MIN_VALUE;
         for (int i = 0; i < ticks.length; i++) {
             double norm = normalize(ticks[i]);
             int tickX = xLeft + (int) (norm * width);
@@ -315,15 +315,25 @@ public class Axis {
                 canvas.set(tickX, y, style.teeUp());
                 String tickLabel = formatTick(ticks[i]);
                 int labelStart = tickX - tickLabel.length() / 2;
-                // Clamp: don't let label extend beyond canvas right edge (#587)
+                // Clamp at both canvas edges: no label may hang off the
+                // right (#587) or be dropped at the left (#803)
                 if (labelStart + tickLabel.length() > canvas.width()) {
                     labelStart = canvas.width() - tickLabel.length();
                 }
-                if (labelStart >= 0 && y + 1 < canvas.height()) {
+                if (labelStart < 0) {
+                    labelStart = 0;
+                }
+                // Collision guard: skip a label that would run into the
+                // previous one with no column gap, instead of overwriting
+                // it (#803)
+                if (y + 1 < canvas.height() && labelStart > lastLabelEnd + 1) {
                     canvas.writeString(labelStart, y + 1, tickLabel);
+                    lastLabelEnd = labelStart + tickLabel.length() - 1;
                 }
             }
         }
+        // Corner drawn last so the first tick's tee cannot overwrite it (#803)
+        canvas.set(xLeft, y, style.cornerBottomLeft());
 
         // Draw label centered below tick labels
         if (label != null && label.length() > 0 && y + 2 < canvas.height()) {
