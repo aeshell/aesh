@@ -67,8 +67,16 @@ public class BarChart {
     }
 
     private String renderVertical() {
-        double minValue = bars.stream().mapToDouble(b -> b.value).min().orElse(0);
-        double maxValue = bars.stream().mapToDouble(b -> b.value).max().orElse(1);
+        double minValue = Double.POSITIVE_INFINITY;
+        double maxValue = Double.NEGATIVE_INFINITY;
+        for (Bar bar : bars) {
+            minValue = Math.min(minValue, bar.value);
+            maxValue = Math.max(maxValue, bar.value);
+        }
+        if (Double.isInfinite(minValue))
+            minValue = 0;
+        if (Double.isInfinite(maxValue))
+            maxValue = 1;
         if (maxValue == 0)
             maxValue = 1;
 
@@ -160,15 +168,27 @@ public class BarChart {
     }
 
     private String renderHorizontal() {
-        double minValue = bars.stream().mapToDouble(b -> b.value).min().orElse(0);
-        double maxValue = bars.stream().mapToDouble(b -> b.value).max().orElse(1);
+        double minValue = Double.POSITIVE_INFINITY;
+        double maxValue = Double.NEGATIVE_INFINITY;
+        for (Bar bar : bars) {
+            minValue = Math.min(minValue, bar.value);
+            maxValue = Math.max(maxValue, bar.value);
+        }
+        if (Double.isInfinite(minValue))
+            minValue = 0;
+        if (Double.isInfinite(maxValue))
+            maxValue = 1;
         if (maxValue == 0)
             maxValue = 1;
 
+        int maxLabelLen = 0;
+        for (Bar bar : bars)
+            maxLabelLen = Math.max(maxLabelLen, bar.label.length());
         // At least one column for the label area: all-empty labels give a
-        // zero width, and "%0s" is not a legal format (#803)
-        int maxLabelWidth = Math.max(1,
-                bars.stream().mapToInt(b -> b.label.length()).max().orElse(3));
+        // zero width, and "%0s" is not a legal format (#803). (The old
+        // stream's orElse(3) only fired for an empty bar list, which never
+        // reaches here — render() returns "" first.)
+        int maxLabelWidth = Math.max(1, maxLabelLen);
         // Never negative: a too-narrow chart renders labels only, the
         // Canvas clips what does not fit (#803)
         int barAreaWidth = Math.max(0, width - maxLabelWidth - 2); // -2 for separator and space

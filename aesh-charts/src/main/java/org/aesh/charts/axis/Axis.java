@@ -265,7 +265,6 @@ public class Axis {
         int height = yBottom - yTop;
         canvas.verticalLine(x, yTop, height + 1, style.verticalLine());
 
-        int labelWidth = labelWidth();
         double[] ticks = tickValues();
         for (int i = 0; i < ticks.length; i++) {
             double norm = normalize(ticks[i]);

@@ -3,6 +3,7 @@ package org.aesh.charts.layout;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.aesh.charts.common.AnsiText;
 import org.aesh.charts.common.ChartStyle;
 import org.aesh.charts.linechart.LineChart;
 
@@ -102,7 +103,8 @@ public class MultiPlot {
     }
 
     private static int visibleLength(String line) {
-        return line.replaceAll("\u001B\\[[;\\d]*m", "").length();
+        // Plain scanner: render paths must not compile a Pattern (#804)
+        return AnsiText.visibleLength(line);
     }
 
     public static class Builder {

@@ -60,7 +60,9 @@ public class TimeSeriesChart extends LineChart {
     /**
      * Resolve the X-axis formatter from the data's time span unless the
      * user set an explicit one: tick labels render as wall-clock times
-     * instead of raw epoch milliseconds (#802).
+     * instead of raw epoch milliseconds (#802). Returns a named formatter
+     * instance, not a lambda closure — the render path must spin no
+     * LambdaMetafactory (#804).
      */
     @Override
     protected Function<Double, String> resolveXTickFormatter() {
@@ -78,8 +80,21 @@ public class TimeSeriesChart extends LineChart {
         }
         if (min > max)
             return null; // no data
-        DateTimeFormatter fmt = chooseFormat(min, max);
-        return value -> formatTime(value.longValue(), fmt);
+        return new TimeTickFormatter(chooseFormat(min, max));
+    }
+
+    /** Formats tick values as wall-clock times for a fixed span format. */
+    private static final class TimeTickFormatter implements Function<Double, String> {
+        private final DateTimeFormatter fmt;
+
+        TimeTickFormatter(DateTimeFormatter fmt) {
+            this.fmt = fmt;
+        }
+
+        @Override
+        public String apply(Double value) {
+            return formatTime(value.longValue(), fmt);
+        }
     }
 
     /**

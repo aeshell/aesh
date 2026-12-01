@@ -1,6 +1,6 @@
 package org.aesh.charts.sparkline;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.aesh.charts.canvas.BlockEncoder;
@@ -31,7 +31,8 @@ public class Sparkline {
     private final int width;
     private final int height;
     private final ChartStyle style;
-    private final List<Double> values = new ArrayList<>();
+    private double[] values = new double[16];
+    private int valueCount;
     private String color;
 
     /**
@@ -56,19 +57,23 @@ public class Sparkline {
     }
 
     public Sparkline add(double value) {
-        values.add(value);
+        if (valueCount == values.length)
+            values = Arrays.copyOf(values, values.length * 2);
+        values[valueCount++] = value;
         return this;
     }
 
     public Sparkline addAll(double... vals) {
         for (double v : vals) {
-            values.add(v);
+            add(v);
         }
         return this;
     }
 
     public Sparkline addAll(List<Double> vals) {
-        values.addAll(vals);
+        for (double v : vals) {
+            add(v);
+        }
         return this;
     }
 
@@ -76,39 +81,40 @@ public class Sparkline {
      * Render the sparkline to a string.
      */
     public String render() {
-        if (values.isEmpty())
+        if (valueCount == 0)
             return "";
+        double[] vals = valueCount == values.length ? values : Arrays.copyOf(values, valueCount);
 
         // Determine which values to show (last N if more data than width)
-        int dataCount = Math.min(values.size(), width);
-        int startIdx = values.size() - dataCount;
+        int dataCount = Math.min(valueCount, width);
+        int startIdx = valueCount - dataCount;
 
         // Find min/max for scaling (note: Double.MIN_VALUE is tiny
         // positive, so max must start at negative infinity for
         // all-negative data)
         double min = Double.MAX_VALUE;
         double max = -Double.MAX_VALUE;
-        for (int i = startIdx; i < values.size(); i++) {
-            min = Math.min(min, values.get(i));
-            max = Math.max(max, values.get(i));
+        for (int i = startIdx; i < valueCount; i++) {
+            min = Math.min(min, vals[i]);
+            max = Math.max(max, vals[i]);
         }
         double range = max - min;
         if (range == 0)
             range = 1;
 
         if (height == 1) {
-            return renderSingleLine(startIdx, dataCount, min, range);
+            return renderSingleLine(vals, startIdx, dataCount, min, range);
         } else {
-            return renderMultiLine(startIdx, dataCount, min, range);
+            return renderMultiLine(vals, startIdx, dataCount, min, range);
         }
     }
 
-    private String renderSingleLine(int startIdx, int count, double min, double range) {
+    private String renderSingleLine(double[] vals, int startIdx, int count, double min, double range) {
         StringBuilder sb = new StringBuilder();
         if (color != null)
             sb.append(color);
         for (int i = 0; i < count; i++) {
-            double fraction = (values.get(startIdx + i) - min) / range;
+            double fraction = (vals[startIdx + i] - min) / range;
             sb.append(blockForFraction(fraction));
         }
         if (color != null)
@@ -116,7 +122,7 @@ public class Sparkline {
         return sb.toString();
     }
 
-    private String renderMultiLine(int startIdx, int count, double min, double range) {
+    private String renderMultiLine(double[] vals, int startIdx, int count, double min, double range) {
         // Multi-line sparkline: each column has height cells,
         // each cell uses block elements for sub-cell resolution
         int totalLevels = height * 8; // 8 levels per block character
@@ -128,7 +134,7 @@ public class Sparkline {
             if (color != null)
                 sb.append(color);
             for (int col = 0; col < count; col++) {
-                double fraction = (values.get(startIdx + col) - min) / range;
+                double fraction = (vals[startIdx + col] - min) / range;
                 int totalFill = (int) (fraction * totalLevels);
                 // This row covers levels: (height - 1 - row) * 8 to (height - row) * 8
                 int rowBottom = (height - 1 - row) * 8;

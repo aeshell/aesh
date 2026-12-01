@@ -1,5 +1,7 @@
 package org.aesh.charts.canvas;
 
+import java.util.Arrays;
+
 /**
  * A 2D character grid for rendering chart content.
  * <p>
@@ -41,16 +43,12 @@ public class Canvas {
     /** Clear the canvas to spaces. */
     public void clear() {
         for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                chars[y][x] = ' ';
-                styles[y][x] = null;
-            }
+            Arrays.fill(chars[y], ' ');
+            Arrays.fill(styles[y], null);
         }
         if (brailleBits != null) {
             for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    brailleBits[y][x] = 0;
-                }
+                Arrays.fill(brailleBits[y], 0);
             }
         }
     }

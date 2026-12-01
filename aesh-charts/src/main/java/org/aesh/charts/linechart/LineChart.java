@@ -6,11 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import org.aesh.charts.axis.Axis;
 import org.aesh.charts.canvas.BrailleEncoder;
 import org.aesh.charts.canvas.Canvas;
+import org.aesh.charts.common.AnsiText;
 import org.aesh.charts.common.ChartStyle;
 import org.aesh.charts.common.DataSeries;
 import org.aesh.charts.common.HorizontalLine;
@@ -125,7 +125,7 @@ public class LineChart {
             throw new IllegalArgumentException("amount must be non-negative, got: " + amount);
         if (viewportStart < 0)
             viewportStart = computeAutoViewportStart();
-        int maxSize = seriesList.stream().mapToInt(DataSeries::size).max().orElse(0);
+        int maxSize = maxSeriesSize();
         int maxStart = Math.max(0, maxSize - (viewportSize > 0 ? viewportSize : maxSize));
         viewportStart = Math.min(viewportStart + amount, maxStart);
     }
@@ -215,7 +215,7 @@ public class LineChart {
         // Apply viewport to narrow the X range to the visible window (#594)
         boolean viewportActive = false;
         if (viewportSize > 0 && !seriesList.isEmpty()) {
-            int maxDataSize = seriesList.stream().mapToInt(DataSeries::size).max().orElse(0);
+            int maxDataSize = maxSeriesSize();
             int effectiveStart = viewportStart >= 0
                     ? viewportStart
                     : Math.max(0, maxDataSize - viewportSize);
@@ -354,16 +354,19 @@ public class LineChart {
         // Draw markers (on top of data) with collision avoidance
         drawMarkers(canvas, xAxis, yAxis, plotLeft, plotRight, plotTop, plotBottom);
 
-        // Draw legend (series + marker entries)
-        boolean hasMarkerLegend = markers.stream()
-                .anyMatch(m -> m.legendName() != null && !m.legendName().isEmpty());
-        if (showLegend && (seriesList.size() > 1 || hasMarkerLegend)) {
-            String legend = Legend.render(
-                    seriesList.stream().map(DataSeries::name).collect(Collectors.toList()),
-                    seriesList.stream().map(DataSeries::color).collect(Collectors.toList()),
-                    style, markers);
+        // Draw legend (series + marker entries). Plain loops, no streams:
+        // the first lambda on a render path spins LambdaMetafactory and the
+        // Class-File API (~130 classes) (#804).
+        if (showLegend && (seriesList.size() > 1 || anyMarkerLegend)) {
+            List<String> names = new ArrayList<>(seriesList.size());
+            List<String> colors = new ArrayList<>(seriesList.size());
+            for (DataSeries s : seriesList) {
+                names.add(s.name());
+                colors.add(s.color());
+            }
+            String legend = Legend.render(names, colors, style, markers);
             // Center the legend
-            int legendX = plotLeft + (plotWidth - stripAnsi(legend).length()) / 2;
+            int legendX = plotLeft + (plotWidth - AnsiText.visibleLength(legend)) / 2;
             if (legendX < 0)
                 legendX = 0;
             // Write legend below title (if present), otherwise at row 0.
@@ -557,8 +560,10 @@ public class LineChart {
         }
 
         // 2. Sort by Y descending (bottom-up) so lower markers pick rows first.
+        // A named comparator, not a lambda: the render path must spin no
+        // LambdaMetafactory (#804).
         List<MergedMarker> sorted = new ArrayList<>(cellMap.values());
-        sorted.sort(Comparator.comparingInt((MergedMarker m) -> m.cellY).reversed());
+        sorted.sort(BY_CELL_Y_DESCENDING);
 
         // 3. Track occupied label regions: list of (row, startCol, endCol).
         List<int[]> occupied = new ArrayList<>();
@@ -671,7 +676,13 @@ public class LineChart {
             int cellY = plotTop + (int) ((1.0 - yNorm) * (plotHeight - 1));
             if (cellY < plotTop || cellY > plotBottom)
                 continue;
-            byRow.computeIfAbsent(cellY, k -> new ArrayList<>()).add(hline);
+            // Get-or-create without a lambda (#804)
+            List<HorizontalLine> group = byRow.get(cellY);
+            if (group == null) {
+                group = new ArrayList<>();
+                byRow.put(cellY, group);
+            }
+            group.add(hline);
         }
 
         for (Map.Entry<Integer, List<HorizontalLine>> group : byRow.entrySet()) {
@@ -748,13 +759,24 @@ public class LineChart {
         if (viewportSize <= 0)
             return 0;
         // Auto mode: show the latest data points
-        int maxSize = seriesList.stream().mapToInt(DataSeries::size).max().orElse(0);
-        return Math.max(0, maxSize - viewportSize);
+        return Math.max(0, maxSeriesSize() - viewportSize);
     }
 
-    private static String stripAnsi(String s) {
-        return s.replaceAll("\u001B\\[[;\\d]*m", "");
+    /** Largest series size, via a plain loop (#804). */
+    private int maxSeriesSize() {
+        int max = 0;
+        for (DataSeries s : seriesList)
+            max = Math.max(max, s.size());
+        return max;
     }
+
+    /** Bottom-up marker ordering; a class, not a lambda (#804). */
+    private static final Comparator<MergedMarker> BY_CELL_Y_DESCENDING = new Comparator<MergedMarker>() {
+        @Override
+        public int compare(MergedMarker a, MergedMarker b) {
+            return Integer.compare(b.cellY, a.cellY);
+        }
+    };
 
     // --- Builder ---
 
