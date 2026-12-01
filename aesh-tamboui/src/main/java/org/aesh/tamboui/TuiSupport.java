@@ -90,6 +90,9 @@ public final class TuiSupport {
      */
     public static TuiRunner createRunner(Shell shell, TuiConfig.Builder configBuilder) throws Exception {
         configBuilder.backend(createBackend(shell));
+        // Same lifecycle rule as configBuilder(Shell): aesh owns the
+        // session, so no JVM shutdown hook per TUI invocation (#806)
+        configBuilder.shutdownHook(false);
         return TuiRunner.create(configBuilder.build());
     }
 

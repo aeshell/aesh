@@ -92,6 +92,14 @@ public abstract class TuiCommand implements Command<CommandInvocation> {
             invocation.println("TUI commands require a terminal connection.");
             return CommandResult.FAILURE;
         }
+        // AeshBackend installs its own stdin/size/close handlers and its
+        // close() does not restore them: save the current handlers and put
+        // them back when the TUI exits, so repeated invocations do not
+        // chain close-handler wrappers (each retaining a dead backend) and
+        // the connection is left exactly as aesh had it (#806).
+        java.util.function.Consumer<int[]> previousStdinHandler = conn.stdinHandler();
+        java.util.function.Consumer<org.aesh.terminal.tty.Size> previousSizeHandler = conn.sizeHandler();
+        java.util.function.Consumer<Void> previousCloseHandler = conn.closeHandler();
         try {
             AeshBackend backend = new AeshBackend(new NonClosingConnection(conn));
             TuiConfig.Builder builder = TuiConfig.builder()
@@ -109,6 +117,10 @@ public abstract class TuiCommand implements Command<CommandInvocation> {
             return CommandResult.SUCCESS;
         } catch (Exception e) {
             throw new CommandException("TUI error: " + e.getMessage(), e);
+        } finally {
+            conn.setStdinHandler(previousStdinHandler);
+            conn.setSizeHandler(previousSizeHandler);
+            conn.setCloseHandler(previousCloseHandler);
         }
     }
 }
