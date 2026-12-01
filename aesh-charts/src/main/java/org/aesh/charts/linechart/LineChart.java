@@ -183,8 +183,9 @@ public class LineChart {
         Axis xAxis = new Axis().scale(xScale);
         if (xLabel != null)
             xAxis.label(xLabel);
-        if (xTickFormatter != null)
-            xAxis.tickFormatter(xTickFormatter);
+        Function<Double, String> xFormatter = resolveXTickFormatter();
+        if (xFormatter != null)
+            xAxis.tickFormatter(xFormatter);
         double xMin = Double.MAX_VALUE, xMax = -Double.MAX_VALUE;
         for (DataSeries s : seriesList) {
             xMin = Math.min(xMin, s.xMin());
@@ -341,8 +342,10 @@ public class LineChart {
             int legendX = plotLeft + (plotWidth - stripAnsi(legend).length()) / 2;
             if (legendX < 0)
                 legendX = 0;
-            // Write legend below title (if present), otherwise at row 0
-            canvas.writeString(legendX, titleHeight, legend);
+            // Write legend below title (if present), otherwise at row 0.
+            // ANSI-aware: legend colors style cells, escape sequences must
+            // not occupy canvas columns or clip names off the edge (#802).
+            canvas.writeAnsiString(legendX, titleHeight, legend);
         }
 
         return canvas.render();
@@ -355,8 +358,14 @@ public class LineChart {
             Axis xAxis, Axis yAxis,
             int plotLeft, int plotRight, int plotTop, int plotBottom) {
 
+        // Row/column count of the plot area: plotBottom and plotRight are
+        // inclusive cell indexes, so both dimensions count the same way.
+        // Cell-space scaling below uses (dimension - 1) so extreme values
+        // land on the boundary cells; the braille sub-cell grid uses the
+        // full count so every row, including the bottom one, is reachable
+        // (#802).
         int plotWidth = plotRight - plotLeft + 1;
-        int plotHeight = plotBottom - plotTop;
+        int plotHeight = plotBottom - plotTop + 1;
 
         if (style == ChartStyle.BRAILLE) {
             plotBraille(canvas, series, xAxis, yAxis,
@@ -471,7 +480,7 @@ public class LineChart {
                 continue;
 
             int cellX = plotLeft + (int) (xNorm * (plotWidth - 1));
-            int cellY = plotTop + (int) ((1.0 - yNorm) * plotHeight);
+            int cellY = plotTop + (int) ((1.0 - yNorm) * (plotHeight - 1));
 
             canvas.set(cellX, cellY, dot, color);
         }
@@ -490,7 +499,7 @@ public class LineChart {
             return;
 
         int plotWidth = plotRight - plotLeft + 1;
-        int plotHeight = plotBottom - plotTop;
+        int plotHeight = plotBottom - plotTop + 1;
 
         // 1. Map each marker to its grid cell and merge co-located ones.
         Map<Long, MergedMarker> cellMap = new LinkedHashMap<>();
@@ -498,7 +507,7 @@ public class LineChart {
             double xNorm = xAxis.normalize(marker.x());
             double yNorm = yAxis.normalize(marker.y());
             int cellX = plotLeft + (int) (xNorm * (plotWidth - 1));
-            int cellY = plotTop + (int) ((1.0 - yNorm) * plotHeight);
+            int cellY = plotTop + (int) ((1.0 - yNorm) * (plotHeight - 1));
             if (cellX < plotLeft || cellX > plotRight || cellY < plotTop || cellY > plotBottom)
                 continue;
             long key = ((long) cellY << 32) | (cellX & 0xFFFFFFFFL);
@@ -610,11 +619,11 @@ public class LineChart {
     private void drawHorizontalLines(Canvas canvas, Axis yAxis,
             int plotLeft, int plotRight, int plotTop, int plotBottom) {
 
-        int plotHeight = plotBottom - plotTop;
+        int plotHeight = plotBottom - plotTop + 1;
         Map<Integer, List<HorizontalLine>> byRow = new LinkedHashMap<>();
         for (HorizontalLine hline : horizontalLines) {
             double yNorm = yAxis.normalize(hline.yValue());
-            int cellY = plotTop + (int) ((1.0 - yNorm) * plotHeight);
+            int cellY = plotTop + (int) ((1.0 - yNorm) * (plotHeight - 1));
             if (cellY < plotTop || cellY > plotBottom)
                 continue;
             byRow.computeIfAbsent(cellY, k -> new ArrayList<>()).add(hline);
@@ -678,6 +687,16 @@ public class LineChart {
             default:
                 return true;
         }
+    }
+
+    /**
+     * The X-axis tick formatter to use for this render. Subclasses may
+     * resolve it dynamically from the data ({@link TimeSeriesChart} picks a
+     * time format from the visible time span); the builder-set formatter,
+     * when present, always wins (#802).
+     */
+    protected Function<Double, String> resolveXTickFormatter() {
+        return xTickFormatter;
     }
 
     private int computeAutoViewportStart() {

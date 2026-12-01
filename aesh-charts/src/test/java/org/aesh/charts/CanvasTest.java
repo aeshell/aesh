@@ -96,4 +96,40 @@ public class CanvasTest {
         assertEquals(' ', c.get(-1, 0));
         assertEquals(' ', c.get(10, 10));
     }
+
+    // --- #802: ANSI-aware string writing ---
+
+    @Test
+    public void testWriteAnsiStringStylesCellsInsteadOfOccupyingThem() {
+        Canvas c = new Canvas(5, 1);
+        c.writeAnsiString(0, 0, "\u001B[31mAB\u001B[0m CD");
+        // Escape sequences style cells; they occupy no columns
+        assertEquals('A', c.get(0, 0));
+        assertEquals('B', c.get(1, 0));
+        assertEquals(' ', c.get(2, 0));
+        assertEquals('C', c.get(3, 0));
+        assertEquals('D', c.get(4, 0));
+        // Render re-emits the sequences around the styled run
+        assertEquals("\u001B[31mAB\u001B[0m CD", c.render());
+    }
+
+    @Test
+    public void testWriteAnsiStringUnterminatedSequenceIsText() {
+        Canvas c = new Canvas(5, 1);
+        c.writeAnsiString(0, 0, "A\u001B[3");
+        // No closing 'm': the escape characters are ordinary text
+        assertEquals('A', c.get(0, 0));
+        assertEquals('\u001B', c.get(1, 0));
+        assertEquals('[', c.get(2, 0));
+        assertEquals('3', c.get(3, 0));
+    }
+
+    @Test
+    public void testWriteAnsiStringClipsAtEdge() {
+        Canvas c = new Canvas(3, 1);
+        c.writeAnsiString(1, 0, "\u001B[32mABCD\u001B[0m");
+        // Only 'AB' fit; no exception, no escape leakage into cells
+        assertEquals('A', c.get(1, 0));
+        assertEquals('B', c.get(2, 0));
+    }
 }

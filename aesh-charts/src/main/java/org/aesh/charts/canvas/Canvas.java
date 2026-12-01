@@ -148,6 +148,33 @@ public class Canvas {
     }
 
     /**
+     * Write a string that may contain ANSI SGR escape sequences, applying
+     * each sequence as the cell style for the characters that follow it
+     * instead of placing the escape characters into cells. A reset
+     * ({@code ESC[0m}) clears the style. The string occupies exactly as
+     * many cells as its visible characters (#802).
+     */
+    public void writeAnsiString(int x, int y, String text) {
+        String currentStyle = null;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\u001B' && i + 1 < text.length() && text.charAt(i + 1) == '[') {
+                int j = i + 2;
+                while (j < text.length() && text.charAt(j) != 'm')
+                    j++;
+                if (j < text.length()) {
+                    String sequence = text.substring(i, j + 1);
+                    currentStyle = "\u001B[0m".equals(sequence) ? null : sequence;
+                    i = j;
+                    continue;
+                }
+            }
+            set(x, y, c, currentStyle);
+            x++;
+        }
+    }
+
+    /**
      * Draw a horizontal line.
      */
     public void horizontalLine(int x, int y, int length, char ch) {

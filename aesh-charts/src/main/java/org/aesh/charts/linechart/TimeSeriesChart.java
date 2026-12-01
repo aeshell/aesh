@@ -14,12 +14,13 @@ import org.aesh.charts.common.TimeSeries;
  * A line chart with a time-formatted X-axis.
  * <p>
  * Extends {@link LineChart} with automatic time axis formatting based on
- * the data range (seconds, minutes, hours, days).
+ * the data range (seconds, minutes, hours, days): X-axis tick labels
+ * render as wall-clock times instead of raw epoch milliseconds.
  * <p>
  * Example:
  *
  * <pre>
- * TimeSeriesChart chart = TimeSeriesChart.builder()
+ * TimeSeriesChart chart = TimeSeriesChart.tsBuilder()
  *         .width(60).height(15)
  *         .style(ChartStyle.BRAILLE)
  *         .yLabel("CPU %")
@@ -54,6 +55,31 @@ public class TimeSeriesChart extends LineChart {
         DataSeries ds = ts.toDataSeries();
         addSeries(ds);
         return this;
+    }
+
+    /**
+     * Resolve the X-axis formatter from the data's time span unless the
+     * user set an explicit one: tick labels render as wall-clock times
+     * instead of raw epoch milliseconds (#802).
+     */
+    @Override
+    protected Function<Double, String> resolveXTickFormatter() {
+        Function<Double, String> explicit = super.resolveXTickFormatter();
+        if (explicit != null)
+            return explicit;
+        long min = Long.MAX_VALUE;
+        long max = Long.MIN_VALUE;
+        for (DataSeries s : seriesList()) {
+            for (int i = 0; i < s.size(); i++) {
+                long t = (long) s.xAt(i);
+                min = Math.min(min, t);
+                max = Math.max(max, t);
+            }
+        }
+        if (min > max)
+            return null; // no data
+        DateTimeFormatter fmt = chooseFormat(min, max);
+        return value -> formatTime(value.longValue(), fmt);
     }
 
     /**

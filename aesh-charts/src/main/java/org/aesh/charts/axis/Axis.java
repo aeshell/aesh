@@ -26,11 +26,16 @@ public class Axis {
 
     public Axis min(double min) {
         this.min = min;
+        // A manual bound can narrow or shift the range the interval-derived
+        // precision was computed for; drop it so tick labels fall back to
+        // the magnitude-based rules instead of going stale (#802).
+        autoDecimalPlaces = -1;
         return this;
     }
 
     public Axis max(double max) {
         this.max = max;
+        autoDecimalPlaces = -1;
         return this;
     }
 
@@ -92,9 +97,16 @@ public class Axis {
      * of excessive padding like -1 to 30 (#585).
      */
     public void autoRange(double dataMin, double dataMax) {
+        if (scale == Scale.LOGARITHMIC) {
+            autoRangeLog(dataMin, dataMax);
+            return;
+        }
         if (dataMin == dataMax) {
             this.min = dataMin - 1;
             this.max = dataMax + 1;
+            // Nothing to derive from a degenerate range: magnitude rules.
+            // Also avoids a stale value from a previous autoRange call (#802).
+            autoDecimalPlaces = -1;
             return;
         }
         double range = dataMax - dataMin;
@@ -107,10 +119,41 @@ public class Axis {
 
         // Compute decimal precision from tick interval so adjacent ticks
         // always produce distinct labels (#593).
-        double interval = (this.max - this.min) / (tickCount - 1);
-        if (interval > 0) {
-            autoDecimalPlaces = Math.max(0, (int) Math.ceil(-Math.log10(interval)));
+        updateAutoDecimalPlaces();
+    }
+
+    /**
+     * Auto-range for a logarithmic axis: bounds align to the enclosing
+     * decades (powers of ten), the natural grid in log space. With no
+     * positive data there is no meaningful log range, so a degenerate
+     * 1..10 window is used and non-positive values keep clamping to the
+     * axis origin in {@link #normalize(double)} (#802).
+     */
+    private void autoRangeLog(double dataMin, double dataMax) {
+        if (dataMax <= 0) {
+            this.min = 1;
+            this.max = 10;
+        } else {
+            double logMin = dataMin > 0 ? Math.log10(dataMin) : 0;
+            double logMax = Math.log10(dataMax);
+            if (logMax == logMin) {
+                logMin -= 1;
+                logMax += 1;
+            }
+            this.min = Math.pow(10, Math.floor(logMin));
+            this.max = Math.pow(10, Math.ceil(logMax));
+            if (this.max == this.min)
+                this.max = this.min * 10;
         }
+        // Interval-derived precision is meaningless in log space (ticks are
+        // log-spaced, the linear interval is huge): leave it unset so the
+        // per-tick magnitude rules apply.
+        autoDecimalPlaces = -1;
+    }
+
+    private void updateAutoDecimalPlaces() {
+        double interval = (max - min) / (tickCount - 1);
+        autoDecimalPlaces = interval > 0 ? Math.max(0, (int) Math.ceil(-Math.log10(interval))) : 0;
     }
 
     /**
@@ -123,7 +166,7 @@ public class Axis {
      */
     public double normalize(double value) {
         if (scale == Scale.LOGARITHMIC) {
-            if (value <= 0 || min <= 0)
+            if (value <= 0 || min <= 0 || max <= 0)
                 return 0;
             double logMin = Math.log10(min);
             double logMax = Math.log10(max);
@@ -141,12 +184,12 @@ public class Axis {
      * Map a normalized position (0.0-1.0) back to a data value.
      * <p>
      * Mirrors {@link #normalize(double)}: on a logarithmic scale with a
-     * non-positive minimum there is no defined mapping, so the minimum
+     * non-positive bound there is no defined mapping, so the minimum
      * bound is returned instead of NaN.
      */
     public double denormalize(double normalized) {
         if (scale == Scale.LOGARITHMIC) {
-            if (min <= 0)
+            if (min <= 0 || max <= 0)
                 return min;
             double logMin = Math.log10(min);
             double logMax = Math.log10(max);

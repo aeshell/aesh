@@ -69,4 +69,45 @@ public class TimeSeriesChartTest {
         assertNotNull(output);
         assertFalse(output.isEmpty());
     }
+
+    // --- #802: the X-axis formats as time, not epoch millis ---
+
+    @Test
+    public void testXAxisRendersTimeNotEpochMillis() {
+        TimeSeriesChart chart = TimeSeriesChart.tsBuilder()
+                .width(60).height(10)
+                .style(ChartStyle.UNICODE)
+                .showLegend(false)
+                .build();
+        long t0 = 1_718_456_730_000L;
+        chart.addTimeSeries(TimeSeries.of("events",
+                new long[] { t0, t0 + 60_000L, t0 + 120_000L, t0 + 180_000L },
+                new double[] { 1, 2, 3, 4 }));
+
+        String output = chart.render();
+        // Sub-hour span → HH:mm:ss tick labels
+        assertTrue("expected time-formatted tick labels, got: " + output,
+                output.matches("(?s).*\\d{2}:\\d{2}:\\d{2}.*"));
+        assertFalse("raw epoch millis must not appear as tick labels: " + output,
+                output.contains(String.valueOf(t0)));
+    }
+
+    @Test
+    public void testExplicitFormatterWinsOverTimeFormat() {
+        TimeSeriesChart chart = TimeSeriesChart.tsBuilder()
+                .width(60).height(10)
+                .style(ChartStyle.UNICODE)
+                .showLegend(false)
+                .xTickFormatter(v -> "T" + v.intValue())
+                .build();
+        chart.addTimeSeries(TimeSeries.of("events",
+                new long[] { 0, 60_000L, 120_000L },
+                new double[] { 1, 2, 3 }));
+
+        String output = chart.render();
+        assertTrue("explicit formatter labels must render, got: " + output,
+                output.contains("T0"));
+        assertFalse("no time-formatted labels when a formatter is set: " + output,
+                output.contains(":"));
+    }
 }

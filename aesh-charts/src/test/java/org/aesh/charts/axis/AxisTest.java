@@ -1,6 +1,7 @@
 package org.aesh.charts.axis;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.text.DecimalFormatSymbols;
@@ -327,5 +328,79 @@ public class AxisTest {
     public void testDenormalizeLogRoundTrip() {
         Axis axis = new Axis().scale(Scale.LOGARITHMIC).min(1).max(1000);
         assertEquals(10.0, axis.denormalize(axis.normalize(10.0)), 0.001);
+    }
+
+    // --- #802: logarithmic auto-range ---
+
+    @Test
+    public void testAutoRangeLogAlignsToDecades() {
+        Axis axis = new Axis().scale(Scale.LOGARITHMIC).tickCount(5);
+        axis.autoRange(1, 1000);
+        assertEquals(1.0, axis.min(), 0.001);
+        assertEquals(1000.0, axis.max(), 0.001);
+        // Full range maps to 0..1 — previously the linear alignment rounded
+        // min to 0 and every point collapsed to the origin
+        assertEquals(0.0, axis.normalize(1), 0.001);
+        assertEquals(1.0, axis.normalize(1000), 0.001);
+    }
+
+    @Test
+    public void testAutoRangeLogEnclosesNonDecadeData() {
+        Axis axis = new Axis().scale(Scale.LOGARITHMIC).tickCount(5);
+        axis.autoRange(3, 900);
+        assertEquals(1.0, axis.min(), 0.001);
+        assertEquals(1000.0, axis.max(), 0.001);
+    }
+
+    @Test
+    public void testAutoRangeLogSingleValue() {
+        Axis axis = new Axis().scale(Scale.LOGARITHMIC).tickCount(5);
+        axis.autoRange(5, 5);
+        assertEquals(0.1, axis.min(), 0.001);
+        assertEquals(100.0, axis.max(), 0.001);
+        // The geometric midpoint of [0.1, 100] maps to the middle
+        assertEquals(0.5, axis.normalize(Math.sqrt(10)), 0.001);
+    }
+
+    @Test
+    public void testAutoRangeLogNonPositiveMaxUsesDecadeWindow() {
+        Axis axis = new Axis().scale(Scale.LOGARITHMIC).tickCount(5);
+        axis.autoRange(-50, -5);
+        assertEquals(1.0, axis.min(), 0.001);
+        assertEquals(10.0, axis.max(), 0.001);
+        // Non-positive values clamp to the origin, never NaN
+        assertEquals(0.0, axis.normalize(-5), 0.0);
+    }
+
+    @Test
+    public void testLogGuardsNonPositiveMax() {
+        Axis axis = new Axis().scale(Scale.LOGARITHMIC).min(1).max(-5);
+        assertEquals(0.0, axis.normalize(10), 0.0);
+        assertEquals(1.0, axis.denormalize(0.5), 0.0);
+    }
+
+    // --- #802: manual bounds reset interval-derived precision ---
+
+    @Test
+    public void testManualBoundResetsAutoPrecision() {
+        Axis axis = new Axis().tickCount(5);
+        axis.autoRange(0, 100);
+        // Interval 25 → 0 decimals
+        assertEquals("50", axis.formatTick(50));
+        // Narrow the range manually: stale interval precision would keep
+        // printing 0 decimals and produce duplicate labels
+        axis.min(10.001).max(10.5);
+        assertFalse(axis.formatTick(10.001).equals(axis.formatTick(10.5)));
+    }
+
+    @Test
+    public void testAutoRangeSameValuesResetsStalePrecision() {
+        Axis axis = new Axis().tickCount(5);
+        axis.autoRange(0, 100);
+        assertEquals("50", axis.formatTick(50));
+        // Degenerate range must not keep the previous call's precision
+        axis.autoRange(2000, 2000);
+        // Magnitude rules: 1999..2001 ticks, >= 1000 → %.0f
+        assertEquals("2000", axis.formatTick(2000));
     }
 }

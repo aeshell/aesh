@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import org.aesh.charts.common.ChartStyle;
 import org.aesh.charts.common.DataSeries;
 import org.aesh.charts.common.LineStyle;
+import org.aesh.charts.common.Scale;
 import org.aesh.charts.linechart.LineChart;
 import org.junit.Test;
 
@@ -601,6 +602,78 @@ public class LineChartTest {
         // Render should change between positions (not stuck on same range)
         assertFalse("Scrolling should change the rendered output",
                 r0.equals(r5));
+    }
+
+    // --- #802 ---
+
+    @Test
+    public void testLogChartRendersDecadeTicks() {
+        LineChart chart = LineChart.builder().width(40).height(12)
+                .style(ChartStyle.UNICODE).showLegend(false)
+                .yScale(Scale.LOGARITHMIC).build();
+        chart.addSeries(DataSeries.ofValues("log", 1, 10, 100));
+        String output = chart.render();
+        // Before #802 the linear autoRange rounded min to 0 and every tick
+        // collapsed to the origin: no decade labels, empty plot
+        assertTrue("decade tick labels must render, got: " + output,
+                output.contains("100"));
+    }
+
+    @Test
+    public void testColoredLegendNamesFitCanvasWidth() {
+        // Colored legend entries must not spend canvas cells on ANSI escape
+        // characters: three colored series keep all names visible (#802).
+        LineChart chart = LineChart.builder().width(60).height(12)
+                .style(ChartStyle.UNICODE)
+                .build();
+        DataSeries s1 = DataSeries.ofValues("2 cores", 1, 2, 3);
+        DataSeries s2 = DataSeries.ofValues("4 cores", 3, 2, 1);
+        DataSeries s3 = DataSeries.ofValues("8 cores", 2, 2, 2);
+        s1.color("\u001B[31m");
+        s2.color("\u001B[32m");
+        s3.color("\u001B[33m");
+        chart.addSeries(s1);
+        chart.addSeries(s2);
+        chart.addSeries(s3);
+        String output = chart.render();
+        String plain = output.replaceAll("\u001B\\[[;\\d]*m", "");
+        assertTrue("legend name clipped: " + plain, plain.contains("2 cores"));
+        assertTrue("legend name clipped: " + plain, plain.contains("4 cores"));
+        assertTrue("legend name clipped: " + plain, plain.contains("8 cores"));
+        // Colors are preserved as cell styles, re-emitted on render
+        assertTrue("colors must survive rendering", output.contains("\u001B[31m"));
+        assertTrue("colors must survive rendering", output.contains("\u001B[33m"));
+    }
+
+    @Test
+    public void testBrailleReachesBottomPlotRow() {
+        // The braille sub-cell grid must cover the bottom plot row: the
+        // data minimum renders there, aligned with the Y-axis min tick (#802).
+        LineChart chart = LineChart.builder().width(40).height(12)
+                .style(ChartStyle.BRAILLE).showLegend(false).build();
+        chart.addSeries(DataSeries.ofValues("s", 0, 5, 10));
+        String output = chart.render();
+        String[] lines = output.split("\n", -1);
+        int axisRow = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].indexOf('\u2534') >= 0) { // ┴ bottom axis tick row
+                axisRow = i;
+                break;
+            }
+        }
+        assertTrue("axis row not found", axisRow > 0);
+        String bottomRow = lines[axisRow - 1];
+        assertTrue("bottom plot row must contain braille dots: <" + bottomRow + ">",
+                containsBraille(bottomRow));
+    }
+
+    private static boolean containsBraille(String line) {
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c >= 0x2800 && c <= 0x28FF)
+                return true;
+        }
+        return false;
     }
 
     /**
