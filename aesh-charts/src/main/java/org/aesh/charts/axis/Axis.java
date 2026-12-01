@@ -4,6 +4,7 @@ import java.util.function.Function;
 
 import org.aesh.charts.canvas.Canvas;
 import org.aesh.charts.common.ChartStyle;
+import org.aesh.charts.common.Numbers;
 import org.aesh.charts.common.Scale;
 
 /**
@@ -211,28 +212,33 @@ public class Axis {
     }
 
     /**
-     * Format a tick value as a label string.
+     * Format a tick value as a label string. Locale-invariant (always
+     * '{@code .}') so chart output is reproducible across machines; use
+     * {@link #tickFormatter} for locale-aware formatting (#805).
      */
     public String formatTick(double value) {
         if (tickFormatter != null) {
             return tickFormatter.apply(value);
         }
         if (formatPattern != null) {
-            return String.format(formatPattern, value);
+            // ROOT locale so an explicit pattern is deterministic across
+            // machines, like every other label path (#805); tickFormatter
+            // remains the locale-aware opt-in
+            return String.format(java.util.Locale.ROOT, formatPattern, value);
         }
         // Use interval-derived precision when autoRange() has been called (#593).
         // This ensures adjacent ticks produce distinct labels even when the
         // tick interval is small relative to the value magnitude.
         if (autoDecimalPlaces >= 0) {
-            return String.format("%." + autoDecimalPlaces + "f", value);
+            return Numbers.formatDecimal(value, autoDecimalPlaces);
         }
         // Fallback: value-magnitude-based rules for manually set ranges
         if (Math.abs(value) >= 1000) {
-            return String.format("%.0f", value);
+            return Numbers.formatDecimal(value, 0);
         } else if (Math.abs(value) >= 1) {
-            return String.format("%.1f", value);
+            return Numbers.formatDecimal(value, 1);
         } else {
-            return String.format("%.2f", value);
+            return Numbers.formatDecimal(value, 2);
         }
     }
 

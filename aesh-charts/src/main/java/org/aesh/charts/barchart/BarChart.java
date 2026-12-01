@@ -6,6 +6,7 @@ import java.util.List;
 import org.aesh.charts.canvas.BlockEncoder;
 import org.aesh.charts.canvas.Canvas;
 import org.aesh.charts.common.ChartStyle;
+import org.aesh.charts.common.Numbers;
 
 /**
  * A bar chart that displays values as horizontal or vertical bars.
@@ -246,7 +247,7 @@ public class BarChart {
         if (value == (long) value) {
             return String.valueOf((long) value);
         }
-        return String.format("%.1f", value);
+        return Numbers.formatDecimal(value, 1);
     }
 
     // --- Inner types ---

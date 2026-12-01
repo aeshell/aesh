@@ -4,7 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import java.text.DecimalFormatSymbols;
+import java.util.Locale;
 
 import org.aesh.charts.common.Scale;
 import org.junit.Test;
@@ -14,8 +14,8 @@ import org.junit.Test;
  */
 public class AxisTest {
 
-    // the labels are formatted with the default locale: 35.0, or 35,0 on a locale with a decimal comma
-    private static final char DECIMAL_SEPARATOR = DecimalFormatSymbols.getInstance().getDecimalSeparator();
+    // tick labels are locale-invariant since #805: always '.'
+    private static final char DECIMAL_SEPARATOR = '.';
 
     @Test
     public void testAutoRange_0to20() {
@@ -291,8 +291,8 @@ public class AxisTest {
 
         // Explicit format pattern should take priority over autoDecimalPlaces
         axis.format("%.4f");
-        assertEquals(String.format("%.4f", 35.0), axis.formatTick(35.0));
-        assertEquals(String.format("%.4f", 35.05), axis.formatTick(35.05));
+        assertEquals(String.format(Locale.ROOT, "%.4f", 35.0), axis.formatTick(35.0));
+        assertEquals(String.format(Locale.ROOT, "%.4f", 35.05), axis.formatTick(35.05));
     }
 
     @Test
@@ -302,8 +302,8 @@ public class AxisTest {
         axis.min(35.00).max(35.15);
 
         // Value >= 1 should use %.1f (old rule)
-        assertEquals(String.format("%.1f", 35.0), axis.formatTick(35.0));
-        assertEquals(String.format("%.1f", 35.1), axis.formatTick(35.05));
+        assertEquals(String.format(Locale.ROOT, "%.1f", 35.0), axis.formatTick(35.0));
+        assertEquals(String.format(Locale.ROOT, "%.1f", 35.1), axis.formatTick(35.05));
     }
 
     @Test
