@@ -705,18 +705,21 @@ public class PagingSupport {
         final Key[] key = { null };
         CountDownLatch latch = new CountDownLatch(1);
         Attributes attributes = conn.enterRawMode();
+        // Lease the key handler itself: leasing the previous handler and
+        // then installing this one makes the lease close out of order,
+        // logging a warning on every key read (#807)
+        Consumer<int[]> keyHandler = keys -> {
+            decoder.add(keys);
+            if (decoder.hasNext()) {
+                key[0] = Key.findStartKey(decoder.next().buffer().array());
+                latch.countDown();
+            }
+        };
         try (HandlerScope signalScope = HandlerScope.signal(conn, signal -> {
             if (signal == Signal.INT)
                 latch.countDown();
         });
-                HandlerScope stdinScope = HandlerScope.stdin(conn, conn.stdinHandler())) {
-            conn.setStdinHandler(keys -> {
-                decoder.add(keys);
-                if (decoder.hasNext()) {
-                    key[0] = Key.findStartKey(decoder.next().buffer().array());
-                    latch.countDown();
-                }
-            });
+                HandlerScope stdinScope = HandlerScope.stdin(conn, keyHandler)) {
             latch.await();
         } finally {
             conn.setAttributes(attributes);

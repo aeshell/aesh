@@ -22,6 +22,7 @@ package org.aesh.console;
 import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import org.aesh.command.settings.Settings;
 import org.aesh.command.shell.Shell;
@@ -158,14 +159,17 @@ public class ShellImpl implements Shell {
         final Key[] key = { null };
         CountDownLatch latch = new CountDownLatch(1);
         Attributes attributes = connection.enterRawMode();
-        try (HandlerScope scope = HandlerScope.stdin(connection, connection.stdinHandler())) {
-            connection.setStdinHandler(keys -> {
-                decoder.add(keys);
-                if (decoder.hasNext()) {
-                    key[0] = Key.findStartKey(decoder.next().buffer().array());
-                    latch.countDown();
-                }
-            });
+        // Lease the key handler itself: leasing the previous handler and
+        // then installing this one makes the lease close out of order,
+        // logging a warning on every key read (#807)
+        Consumer<int[]> keyHandler = keys -> {
+            decoder.add(keys);
+            if (decoder.hasNext()) {
+                key[0] = Key.findStartKey(decoder.next().buffer().array());
+                latch.countDown();
+            }
+        };
+        try (HandlerScope scope = HandlerScope.stdin(connection, keyHandler)) {
             // Wait until interrupted
             if (unit == null)
                 latch.await();

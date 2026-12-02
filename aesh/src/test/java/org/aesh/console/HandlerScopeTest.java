@@ -129,25 +129,7 @@ public class HandlerScopeTest {
         connection.setStdinHandler(initial);
         Shell shell = new ShellImpl(connection);
 
-        Logger logger = Logger.getLogger("org.aesh.terminal.StdinLeaseImpl");
-        List<LogRecord> records = new CopyOnWriteArrayList<>();
-        Handler capture = new Handler() {
-            @Override
-            public void publish(LogRecord record) {
-                records.add(record);
-            }
-
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        };
-        Level previousLevel = logger.getLevel();
-        logger.addHandler(capture);
-        logger.setLevel(Level.ALL);
+        LeaseWarningCapture capture = LeaseWarningCapture.attach();
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
             Future<String> line = executor.submit(() -> shell.readLine(new Prompt("")));
@@ -161,12 +143,118 @@ public class HandlerScopeTest {
                     connection.stdinHandler());
             assertNotSame("the between-cycle handler must survive, not the captured one",
                     initial, connection.stdinHandler());
-            assertTrue("no lease warning must be logged, got: " + records,
-                    records.stream().noneMatch(record -> String.valueOf(record.getMessage())
-                            .contains("closed out of order")));
+            assertTrue("no lease warning must be logged, got: " + capture.records,
+                    capture.noWarnings());
         } finally {
             executor.shutdownNow();
-            logger.removeHandler(capture);
+            capture.detach();
+        }
+    }
+
+    @Test
+    public void testShellReadRestoresHandlerWithoutWarning() throws Exception {
+        // ShellImpl.read() must lease the key handler itself: leasing the
+        // previous handler and then installing the key handler makes every
+        // key read log the lease out-of-order warning (#807)
+        TestConnection connection = new TestConnection();
+        connection.openBlocking();
+        Consumer<int[]> initial = ints -> {
+        };
+        connection.setStdinHandler(initial);
+        Shell shell = new ShellImpl(connection);
+
+        LeaseWarningCapture capture = LeaseWarningCapture.attach();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<org.aesh.terminal.Key> key = executor.submit(() -> shell.read());
+            long deadline = System.currentTimeMillis() + 5000;
+            while (connection.stdinHandler() == initial && System.currentTimeMillis() < deadline)
+                Thread.sleep(10);
+            connection.read("a");
+            org.aesh.terminal.Key read = key.get(10, TimeUnit.SECONDS);
+            assertNotNull("read() must return the pressed key", read);
+            assertSame("the handler before read() must be restored",
+                    initial, connection.stdinHandler());
+            assertTrue("no lease warning must be logged, got: " + capture.records,
+                    capture.noWarnings());
+        } finally {
+            executor.shutdownNow();
+            capture.detach();
+        }
+    }
+
+    @Test
+    public void testPagingReadKeyRestoresHandlerWithoutWarning() throws Exception {
+        // PagingSupport.readKey() had the same out-of-order lease as
+        // ShellImpl.read() (#807)
+        TestConnection connection = new TestConnection();
+        connection.openBlocking();
+        Consumer<int[]> initial = ints -> {
+        };
+        connection.setStdinHandler(initial);
+        java.util.function.Consumer<Signal> initialSignal = connection.signalHandler();
+
+        LeaseWarningCapture capture = LeaseWarningCapture.attach();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<org.aesh.terminal.Key> key = executor.submit(() -> PagingSupport.readKey(connection));
+            long deadline = System.currentTimeMillis() + 5000;
+            while (connection.stdinHandler() == initial && System.currentTimeMillis() < deadline)
+                Thread.sleep(10);
+            connection.read("b");
+            org.aesh.terminal.Key read = key.get(10, TimeUnit.SECONDS);
+            assertNotNull("readKey() must return the pressed key", read);
+            assertSame("the handler before readKey() must be restored",
+                    initial, connection.stdinHandler());
+            assertSame("the signal handler before readKey() must be restored",
+                    initialSignal, connection.signalHandler());
+            assertTrue("no lease warning must be logged, got: " + capture.records,
+                    capture.noWarnings());
+        } finally {
+            executor.shutdownNow();
+            capture.detach();
+        }
+    }
+
+    /** Captures WARNING records from StdinLeaseImpl for the lease assertions. */
+    private static final class LeaseWarningCapture {
+        final List<LogRecord> records = new CopyOnWriteArrayList<>();
+        private final Logger logger = Logger.getLogger("org.aesh.terminal.StdinLeaseImpl");
+        private final Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        private final Level previousLevel = logger.getLevel();
+
+        private LeaseWarningCapture() {
+            logger.addHandler(handler);
+            logger.setLevel(Level.ALL);
+        }
+
+        static LeaseWarningCapture attach() {
+            return new LeaseWarningCapture();
+        }
+
+        boolean noWarnings() {
+            for (LogRecord record : records) {
+                if (String.valueOf(record.getMessage()).contains("closed out of order"))
+                    return false;
+            }
+            return true;
+        }
+
+        void detach() {
+            logger.removeHandler(handler);
             logger.setLevel(previousLevel);
         }
     }
