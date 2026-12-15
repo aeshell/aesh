@@ -88,7 +88,7 @@ import org.aesh.readline.util.FileAccessPermission;
 import org.aesh.terminal.Attributes;
 import org.aesh.terminal.Connection;
 import org.aesh.terminal.tty.Signal;
-import org.aesh.terminal.tty.TerminalConnection;
+import org.aesh.terminal.tty.local.TerminalConnection;
 import org.aesh.terminal.utils.Config;
 import org.aesh.terminal.utils.LoggerUtil;
 import org.aesh.terminal.utils.ProgramStatus;

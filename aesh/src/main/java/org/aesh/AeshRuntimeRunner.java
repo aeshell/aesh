@@ -68,7 +68,7 @@ import org.aesh.command.validator.OptionValidatorException;
 import org.aesh.complete.AeshCompleteOperation;
 import org.aesh.terminal.Connection;
 import org.aesh.terminal.formatting.TerminalString;
-import org.aesh.terminal.tty.TtyDetect;
+import org.aesh.terminal.tty.local.TtyDetect;
 import org.aesh.terminal.utils.Config;
 import org.aesh.util.completer.ShellCompletionGenerator;
 import org.aesh.util.completer.ShellCompletionGenerator.ShellType;
