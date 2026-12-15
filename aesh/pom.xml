@@ -47,10 +47,6 @@
       </license>
    </licenses>
 
-    <properties>
-        <javaModuleName>org.aesh.aesh</javaModuleName>
-    </properties>
-
    <dependencies>
       <dependency>
          <groupId>org.aesh</groupId>
@@ -102,6 +98,22 @@
       <plugins>
          <plugin>
             <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+               <!-- default-compile keeps maven.compiler.release=8 -->
+               <execution>
+                  <id>compile-module-info</id>
+                  <goals>
+                     <goal>compile</goal>
+                  </goals>
+                  <configuration>
+                     <release>11</release>
+                     <compileSourceRoots>
+                        <compileSourceRoot>${project.basedir}/src/main/java11</compileSourceRoot>
+                     </compileSourceRoots>
+                     <multiReleaseOutput>true</multiReleaseOutput>
+                  </configuration>
+               </execution>
+            </executions>
          </plugin>
          <plugin>
             <artifactId>maven-surefire-plugin</artifactId>
@@ -129,7 +141,7 @@
                    <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                  </manifest>
                  <manifestEntries>
-                   <Automatic-Module-Name>${javaModuleName}</Automatic-Module-Name>
+                   <Multi-Release>true</Multi-Release>
                  </manifestEntries>
                  <index>true</index>
                </archive>
