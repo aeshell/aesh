@@ -11,12 +11,9 @@
  * Applications whose commands are populated by Æsh via reflection must
  * {@code opens} their command packages to {@code org.aesh.aesh}.
  */
-@SuppressWarnings({"requires-transitive-automatic", "requires-automatic"})
 module org.aesh.aesh {
     requires transitive java.logging;
 
-    // aesh-readline is not modularized yet; these resolve as automatic modules
-    // via their Automatic-Module-Name manifest entries.
     requires transitive org.aesh.terminal.api;
     requires transitive org.aesh.readline.api;
     requires transitive org.aesh.readline;
