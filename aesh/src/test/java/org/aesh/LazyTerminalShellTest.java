@@ -1,12 +1,14 @@
 package org.aesh;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import org.aesh.command.Command;
@@ -14,6 +16,8 @@ import org.aesh.command.CommandDefinition;
 import org.aesh.command.CommandResult;
 import org.aesh.command.invocation.CommandInvocation;
 import org.aesh.command.shell.Shell;
+import org.aesh.terminal.detect.TerminalCapabilities;
+import org.aesh.terminal.detect.TerminalSize;
 import org.aesh.terminal.tty.Size;
 import org.junit.Test;
 
@@ -46,6 +50,43 @@ public class LazyTerminalShellTest {
             // it should be positive
             assertTrue("rows should be > 0 or at least not -1, got: " + size.getHeight(),
                     size.getHeight() > 0 || size.getHeight() == -1);
+        } finally {
+            shell.close();
+        }
+    }
+
+    @Test
+    public void testSizeDoesNotInitializeTerminalConnection() {
+        // #811: size() must query the terminal size directly without
+        // starting a TerminalConnection (whose close() writes mode-reset
+        // escape sequences and restores attributes)
+        LazyTerminalShell shell = new LazyTerminalShell();
+        try {
+            Size size = shell.size();
+            assertNotNull(size);
+            assertFalse("size() must not initialize the terminal connection",
+                    shell.isInitialized());
+            assertTrue("width should be > 0, got: " + size.getWidth(),
+                    size.getWidth() > 0);
+        } finally {
+            shell.close();
+        }
+    }
+
+    @Test
+    public void testSizeMatchesDirectQueryWhenTerminalAnswers() {
+        LazyTerminalShell shell = new LazyTerminalShell();
+        try {
+            Size size = shell.size();
+            Optional<TerminalSize> queried = TerminalCapabilities.queryTerminalSize();
+            if (queried.isPresent()) {
+                assertEquals(queried.get().width(), size.getWidth());
+                assertEquals(queried.get().height(), size.getHeight());
+            } else {
+                // Headless: falls back to env/default (80x24)
+                assertTrue(size.getWidth() > 0 && size.getHeight() > 0);
+            }
+            assertFalse(shell.isInitialized());
         } finally {
             shell.close();
         }

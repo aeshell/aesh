@@ -400,7 +400,8 @@ public class AeshRuntimeRunner {
     /**
      * Set a custom Shell for command execution.
      * When not set, a lazy Shell is created that initializes a
-     * TerminalConnection on first access to size() or connection().
+     * TerminalConnection on first access to connection() and queries
+     * the terminal size directly without starting a terminal session.
      */
     public AeshRuntimeRunner shell(Shell shell) {
         this.shell = shell;

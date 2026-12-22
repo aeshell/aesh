@@ -19,12 +19,15 @@ package org.aesh;
 
 import java.io.Console;
 import java.io.IOException;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import org.aesh.command.shell.Shell;
 import org.aesh.readline.prompt.Prompt;
 import org.aesh.terminal.Connection;
 import org.aesh.terminal.Key;
+import org.aesh.terminal.detect.TerminalCapabilities;
+import org.aesh.terminal.detect.TerminalSize;
 import org.aesh.terminal.tty.Size;
 import org.aesh.terminal.tty.TerminalConnection;
 import org.aesh.terminal.tty.TtyDetect;
@@ -34,16 +37,19 @@ import org.aesh.terminal.utils.Parser;
 
 /**
  * A Shell implementation that lazily initializes a TerminalConnection
- * on first access to {@link #size()} or {@link #connection()}.
+ * when {@link #connection()} is first called.
  * <p>
  * This avoids terminal initialization overhead for commands that never
- * query the terminal size or use the connection. Output methods
- * ({@link #write}, {@link #writeln}) always work via System.out
- * without requiring the terminal connection.
+ * query the terminal connection or read from it. Output methods
+ * ({@link #write}, {@link #writeln}) always work via System.out without
+ * requiring the terminal connection, and {@link #size()} queries the
+ * terminal dimensions directly without starting a terminal session
+ * (which on close writes mode-reset escape sequences and restores saved
+ * attributes). See #811.
  * <p>
- * If terminal initialization fails (e.g., headless/CI environment),
- * falls back to environment variables ($COLUMNS/$LINES) for size
- * and returns null for connection.
+ * If the direct size query cannot measure the terminal (e.g.
+ * headless/CI environment), falls back to environment variables
+ * ($COLUMNS/$LINES) for size and returns null for connection.
  */
 class LazyTerminalShell implements Shell {
 
@@ -65,6 +71,11 @@ class LazyTerminalShell implements Shell {
                 // No terminal available — fall back to env vars for size
             }
         }
+    }
+
+    /** Whether a TerminalConnection initialization has been attempted. */
+    boolean isInitialized() {
+        return initialized;
     }
 
     @Override
@@ -152,9 +163,20 @@ class LazyTerminalShell implements Shell {
 
     @Override
     public Size size() {
-        ensureInitialized();
-        if (terminalConnection != null) {
-            return terminalConnection.size();
+        TerminalConnection conn = terminalConnection;
+        if (conn != null) {
+            return conn.size();
+        }
+        // Query the controlling terminal dimensions directly instead of
+        // initializing a TerminalConnection: creating one spawns a
+        // terminal/size probe and, on close, unconditionally writes
+        // mode-reset escape sequences (ESC[?2026l / ESC[?25h) and
+        // restores saved attributes — a large cost for a one-shot
+        // command that only wanted a width (#811).
+        Optional<TerminalSize> queried = TerminalCapabilities.queryTerminalSize();
+        if (queried.isPresent()) {
+            TerminalSize s = queried.get();
+            return new Size(s.width(), s.height());
         }
         return detectSizeFromEnv();
     }
